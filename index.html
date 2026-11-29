@@ -82,7 +82,7 @@ body{margin:0;background:var(--ink);color:var(--chart);font-family:var(--font-bo
 .panel.wide{max-width:860px}
 /* the short screens (menu, pause, head of the result) centre their contents too; the long ones (how to play, settings, records) are a centred column of left-aligned text */
 #menu,#pause{align-items:center;text-align:center}
-#pause-why{color:var(--mark)}
+#pause-why{color:var(--mark);white-space:pre-line;max-width:none}
 #menu .row,#pause .row{justify-content:center}
 .pick-box{display:flex;flex-direction:column;align-items:center}
 #menu .ladder{justify-content:center}
@@ -427,8 +427,12 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
     <div class="seg" role="radiogroup">
       <label><input type="radio" name="grab" id="grab-off" value="off"><span>固定しない</span></label>
       <label><input type="radio" name="grab" id="grab-on" value="on"><span>画面内に固定</span></label>
+      <label><input type="radio" name="grab" id="grab-raw" value="raw"><span>画面内に固定（生の入力）</span></label>
     </div>
-    <p class="note">固定するとプレイ中はマウスが画面の外に出なくなります<br>カーソルはゲーム内のカーソルに変わります<br>Esc を押すと固定が外れて中断します</p>
+    <p class="note">固定するとプレイ中はマウスが画面の外に出なくなります<br>カーソルはゲーム内のカーソルに変わります<br>Esc を押すと固定が外れて中断します<br>「生の入力」はOSのポインター速度や加速を通さずにマウスの動きを読みます</p>
+    <div class="vols">
+      <label for="ui-sens">固定中のカーソルの速さ</label><input type="range" id="ui-sens" min="30" max="300" step="5"><output id="ui-sens-out" for="ui-sens">100</output>
+    </div>
     <p class="note" id="grab-note" hidden></p>
     <h3>音量</h3>
     <div class="vols">
@@ -625,7 +629,8 @@ let W = 0, H = 0, DPR = 1, S = 1;   // W, H: the visible screen
 let AW = 0, AH = 0;                  // the arena is larger than the screen
 const view = { x: 0, y: 0 };         // camera: top-left corner of the screen, in arena coordinates
 const keys = { cam: false };
-const ui = { hud: store.get('ui.hud', 100), panel: store.get('ui.panel', 100), cursor: clamp(+store.get('ui.cursor', 100) || 100, 50, 300), lock: store.get('ui.lock', false) === true, grab: store.get('ui.grab', true) !== false }; // the mouse is kept inside the game unless the player switched that off
+const ui = { hud: store.get('ui.hud', 100), panel: store.get('ui.panel', 100), cursor: clamp(+store.get('ui.cursor', 100) || 100, 50, 300), lock: store.get('ui.lock', false) === true, grab: store.get('ui.grab', true) !== false,
+  raw: store.get('ui.raw', false) === true, sens: clamp(+store.get('ui.sens', 100) || 100, 30, 300) }; // raw: hold the mouse with the operating system's speed and acceleration left out. sens: speed of the held cursor, in percent // the mouse is kept inside the game unless the player switched that off
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = Math.max(320, window.innerWidth); H = Math.max(320, window.innerHeight);
@@ -1367,10 +1372,11 @@ function startGame(instant) { // retries skip the countdown
 const retry = () => startGame(true);
 function pause(why) { // why: shown on the pause screen when the game stopped by itself, so the player can tell what took the mouse or the window away
   if (mode !== 'play' && mode !== 'countdown') return;
-  const el = $('pause-why'); el.textContent = why || ''; el.hidden = !why;
+  const el = $('pause-why'); el.textContent = why ? why + '\n画面のどこかをクリックすると再開します' : ''; el.hidden = !why; pausedByItself = !!why;
   mode = 'pause'; mouse.down = false; ungrab(); show('pause'); $('btn-resume').focus();
 }
-function resume() { mode = 'countdown'; countStep = 0.5; count = 1.5; show(null); cv.focus(); grab(); }
+let pausedByItself = false; // the game stopped without the player asking: then one click anywhere, the click that brings the window back, resumes
+function resume() { pausedByItself = false; mode = 'countdown'; countStep = 0.5; count = 1.5; show(null); cv.focus(); grab(); }
 function toMenu() { mode = 'menu'; g = null; ungrab(); view.x = (AW - W) / 2; view.y = (AH - H) / 2; renderLadder(); show('menu'); }
 function renderLadder() { // ranking: how far you have climbed. Endless: pick the difficulty to play at
   const ol = $('ladder'), endless = play.mode === 'endless'; ol.textContent = '';
@@ -1975,13 +1981,22 @@ function compare() {
 /* ---------- input ---------- */
 // optional mouse capture: the pointer cannot leave the game, and an in-game cursor is moved by the raw mouse deltas
 const pcur = $('pcur'), canGrab = !!cv.requestPointerLock;
-let grabTried = false, grabOk = false, grabErr = '', dropping = false, looseSince = 0; // grabErr: why the browser last refused. dropping: our own release is on its way
+let grabTried = false, grabOk = false, grabErr = '', dropping = false, looseSince = 0, rawOff = false; // rawOff: raw input was asked for and is not available here // grabErr: why the browser last refused. dropping: our own release is on its way
 function grabbed() { return document.pointerLockElement === cv; }
 function grab() { // asked again on every click and key press while the game runs, because browsers only grant it from one of those and may refuse for a moment after Esc
   if (!ui.grab || !canGrab || (mode !== 'play' && mode !== 'countdown')) return;
   if (grabbed()) return; // held already; if our own release is still on its way, the change event asks again when it lands
   grabTried = true;
-  try { const pr = cv.requestPointerLock(); if (pr && pr.then) pr.then(() => { grabErr = ''; }, (e) => { grabErr = (e && e.name) || 'Error'; }); } catch (e) { grabErr = (e && e.name) || 'Error'; }
+  const ask = (raw) => {
+    try {
+      const pr = raw ? cv.requestPointerLock({ unadjustedMovement: true }) : cv.requestPointerLock();
+      if (pr && pr.then) pr.then(() => { grabErr = ''; if (!raw) rawOff = ui.raw; }, (e) => {
+        if (raw && e && e.name === 'NotSupportedError') { rawOff = true; ask(false); } // this browser or system has no raw input: hold the mouse the ordinary way
+        else grabErr = (e && e.name) || 'Error';
+      });
+    } catch (e) { grabErr = (e && e.name) || 'Error'; }
+  };
+  ask(ui.raw && !rawOff);
 }
 function ungrab() { if (grabbed()) { dropping = true; try { document.exitPointerLock(); } catch (e) { dropping = false; } } }
 const CUR_PX = 30; // size of the cursor at 100%
@@ -2002,7 +2017,7 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('pointerlockerror', () => { if (!grabErr) grabErr = 'pointerlockerror'; });
 window.addEventListener('mousedown', () => grab(), true); // any click while the game runs asks for the mouse again if it is not held
 window.addEventListener('mousemove', (e) => {
-  if (grabbed()) { mouse.sx = clamp(mouse.sx + (e.movementX || 0), 0, W - 1); mouse.sy = clamp(mouse.sy + (e.movementY || 0), 0, H - 1); placeCur(); }
+  if (grabbed()) { const k = ui.sens / 100; mouse.sx = clamp(mouse.sx + (e.movementX || 0) * k, 0, W - 1); mouse.sy = clamp(mouse.sy + (e.movementY || 0) * k, 0, H - 1); placeCur(); }
   else { mouse.sx = e.clientX; mouse.sy = e.clientY; }
   mouse.inside = true; mouse.x = mouse.sx + view.x; mouse.y = mouse.sy + view.y;
   document.documentElement.classList.add('owncursor'); // from the first movement on, the game draws the cursor itself
@@ -2153,11 +2168,15 @@ for (const k of ['hud', 'panel']) {
 $(ui.lock ? 'cam-lock' : 'cam-free').checked = true;
 $('cam-free').addEventListener('change', () => { ui.lock = false; store.set('ui.lock', false); });
 $('cam-lock').addEventListener('change', () => { ui.lock = true; store.set('ui.lock', true); });
-$(ui.grab ? 'grab-on' : 'grab-off').checked = true;
-for (const v of [false, true]) $(v ? 'grab-on' : 'grab-off').addEventListener('change', () => { ui.grab = v; store.set('ui.grab', v); grabTried = false; grabNote(); });
+$(!ui.grab ? 'grab-off' : ui.raw ? 'grab-raw' : 'grab-on').checked = true;
+for (const [id, hold, raw] of [['grab-off', false, false], ['grab-on', true, false], ['grab-raw', true, true]]) $(id).addEventListener('change', () => {
+  ui.grab = hold; ui.raw = raw; store.set('ui.grab', hold); store.set('ui.raw', raw); grabTried = false; rawOff = false; grabNote();
+});
+{ const el = $('ui-sens'), out = $('ui-sens-out'); el.value = ui.sens; out.textContent = ui.sens + '%'; // speed of the cursor while the mouse is held
+  el.addEventListener('input', () => { ui.sens = +el.value; store.set('ui.sens', ui.sens); out.textContent = el.value + '%'; }); }
 function grabNote() { // say so when the browser or the page that embeds the game refuses the capture
-  const el = $('grab-note'), msg = !canGrab ? 'このブラウザではマウスを固定できません' : (ui.grab && grabTried && !grabOk) ? `このページではマウスを固定できませんでした${grabErr ? `（${grabErr}）` : ''}` : '';
-  el.textContent = msg; el.hidden = !msg; $('grab-on').disabled = !canGrab;
+  const el = $('grab-note'), msg = !canGrab ? 'このブラウザではマウスを固定できません' : (ui.grab && grabTried && !grabOk) ? `このページではマウスを固定できませんでした${grabErr ? `（${grabErr}）` : ''}` : (ui.raw && rawOff) ? 'このブラウザでは生の入力を使えないため、通常の固定で動いています' : '';
+  el.textContent = msg; el.hidden = !msg; $('grab-on').disabled = $('grab-raw').disabled = !canGrab;
 }
 applyUi();
 { const el = $('ui-cursor'), out = $('ui-cursor-out'); el.value = ui.cursor; out.textContent = ui.cursor + '%'; // size of the cursor
@@ -2212,6 +2231,7 @@ $('btn-copy').addEventListener('click', () => {
   try { navigator.clipboard.writeText(shareText).then(ok, ng); } catch (e) { ng(); }
 });
 $('btn-resume').addEventListener('click', resume);
+overlay.addEventListener('mousedown', (e) => { if (mode === 'pause' && pausedByItself && !panels.pause.hidden && e.button === 0 && !(e.target.closest && e.target.closest('button,a,input,label'))) resume(); });
 $('btn-quit').addEventListener('click', toMenu);
 $('btn-menu').addEventListener('click', toMenu);
 $('map-now').addEventListener('change', () => lastMap && drawMap(lastMap.now));
