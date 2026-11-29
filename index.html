@@ -8,7 +8,7 @@
 <style>
 :root{
   /* layout: full-bleed arena drawn as a visual-field chart; HUD pinned to the top and bottom edges;
-     menu and result panels sit left-aligned over the chart. Single dark theme by choice. */
+     menu, pause and result panels sit in the centre of the screen, over the chart. Single dark theme by choice. */
   --ink:#0c1216;      /* arena background */
   --ink-2:#151f25;    /* panels, keycaps */
   --chart:#dbe4de;    /* chart lines and text */
@@ -66,12 +66,22 @@ body{margin:0;background:var(--ink);color:var(--chart);font-family:var(--font-bo
 .key::after{content:"";position:absolute;inset:0;background:rgba(12,18,22,.8);transform-origin:top;transform:scaleY(var(--cd,0))}
 
 /* ---------- overlay panels ---------- */
-#overlay{position:fixed;inset:0;display:flex;overflow-y:auto;padding:clamp(16px,4vw,56px);background:linear-gradient(90deg,rgba(12,18,22,.94) 0%,rgba(12,18,22,.82) 46%,rgba(12,18,22,.3) 100%);-webkit-user-select:none;user-select:none}
+#overlay{position:fixed;inset:0;display:flex;overflow-y:auto;padding:clamp(16px,4vw,56px);background:radial-gradient(ellipse at center,rgba(12,18,22,.95) 0%,rgba(12,18,22,.88) 34%,rgba(12,18,22,.4) 100%);-webkit-user-select:none;user-select:none}
 #overlay.solid{background:rgba(12,18,22,.93)}
 #overlay.locked #result{pointer-events:none}
 #overlay.locked #result .btn{opacity:.45}
-.panel{margin-block:auto;width:100%;max-width:560px;display:flex;flex-direction:column;gap:18px}
+.panel{margin:auto;width:100%;max-width:560px;display:flex;flex-direction:column;gap:18px} /* every screen is centred, across and down */
 .panel.wide{max-width:860px}
+/* the short screens (menu, pause, head of the result) centre their contents too; the long ones (how to play, settings, records) are a centred column of left-aligned text */
+#menu,#pause{align-items:center;text-align:center}
+#menu .row,#pause .row{justify-content:center}
+.pick-box{display:flex;flex-direction:column;align-items:center}
+#menu .ladder{justify-content:center}
+#menu .warn{text-align:left}
+.result-head{display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center}
+.result-head .score-line{justify-content:center}
+.panel h2{text-align:center}
+#howto p{max-width:none} /* the intro and the scoring notes run the width of the column, like the legend between them */
 h1,h2{font-family:var(--font-display);font-weight:400;margin:0;text-wrap:balance}
 h1{font-size:clamp(44px,9vw,80px);line-height:.95;letter-spacing:-.01em}
 h1 em{font-style:normal;color:var(--self)}
@@ -81,7 +91,7 @@ p{margin:0;max-width:34em}
 .note{font-size:14px;color:var(--mute)}
 .warn{font-size:14px;border-left:3px solid var(--mark);padding:6px 0 6px 12px;color:var(--chart)}
 
-.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0;padding:0;list-style:none} /* the enemy entry spans both columns; the two below it share the width evenly */
 .legend li{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-top:2px solid currentColor;font-size:14px;line-height:1.45}
 .legend li b{font-size:15px}
 .legend li span{color:var(--chart)}
@@ -174,6 +184,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
 
 @media (max-width:720px){
   .result-grid{grid-template-columns:minmax(0,1fr)}
+  .mapbox{justify-self:center}
   .legend{grid-template-columns:minmax(0,1fr)}
   .hud-hint{display:none}
   .hud-top{grid-template-columns:1fr auto}
@@ -208,7 +219,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
     <p class="lead">敵と戦いながら、画面の端と右下のパネルにも気を配る練習です</p>
     <p class="warn" id="touch-note" hidden>マウスとキーボードで操作するゲームです<br>PCのブラウザで開いてください</p>
 
-    <div>
+    <div class="pick-box">
       <div class="seg" role="radiogroup" style="margin-bottom:10px">
         <label><input type="radio" name="pmode" id="pm-rank" value="rank"><span>ランキング</span></label>
         <label><input type="radio" name="pmode" id="pm-endless" value="endless"><span>エンドレス</span></label>
@@ -360,7 +371,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
 
   <!-- result -->
   <section class="panel wide" id="result" hidden>
-    <div style="display:flex;flex-direction:column;gap:8px">
+    <div class="result-head">
       <p class="note" id="r-mode">到達ランク</p>
       <div class="rank-name" id="r-rank"></div>
       <div class="score-line"><span class="lbl">スコア</span><b id="r-score">0</b><span class="best-tag" id="r-best"></span></div>
