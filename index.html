@@ -45,6 +45,7 @@ body{margin:0;background:var(--ink);color:var(--chart);font-family:var(--font-bo
 .lp{width:min(220px,40vw);height:5px;background:rgba(219,228,222,.18);border-radius:2px;overflow:hidden}
 .lp i{display:block;height:100%;background:var(--tier,var(--chart));transform-origin:left;transform:scaleX(0)}
 .hud-sub{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.hud-warn{margin-top:6px;padding:5px 12px;font-size:14px;font-weight:700;color:var(--ink);background:var(--mark);border-radius:4px;white-space:nowrap} /* shown while the mouse should be held inside the game and is not */
 .hud-hint{justify-self:end;display:flex;flex-direction:column;align-items:flex-end;gap:7px;font-size:12px;color:var(--mute)}
 .hud-hint span{display:flex;align-items:center;gap:7px}
 .hud-hint kbd.cap{min-width:0;padding:1px 6px;font-size:11px;border-bottom-width:2px}
@@ -81,6 +82,7 @@ body{margin:0;background:var(--ink);color:var(--chart);font-family:var(--font-bo
 .panel.wide{max-width:860px}
 /* the short screens (menu, pause, head of the result) centre their contents too; the long ones (how to play, settings, records) are a centred column of left-aligned text */
 #menu,#pause{align-items:center;text-align:center}
+#pause-why{color:var(--mark)}
 #menu .row,#pause .row{justify-content:center}
 .pick-box{display:flex;flex-direction:column;align-items:center}
 #menu .ladder{justify-content:center}
@@ -250,7 +252,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
 <div id="hud" hidden>
   <div class="hud-top">
     <div class="hud-score"><span class="lbl">スコア</span><b id="h-score">0</b><span class="mult" id="h-mult">×1.0</span></div>
-    <div class="hud-rank"><b id="h-rank">ブロンズ</b><div class="lp"><i id="h-lp"></i></div><span class="hud-sub" id="h-sub"></span></div>
+    <div class="hud-rank"><b id="h-rank">ブロンズ</b><div class="lp"><i id="h-lp"></i></div><span class="hud-sub" id="h-sub"></span><span class="hud-warn" id="h-warn" hidden></span></div>
     <div class="hud-hint" id="h-hint"></div>
   </div>
   <div class="hud-bottom">
@@ -488,6 +490,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
   <!-- pause -->
   <section class="panel" id="pause" hidden>
     <h2>一時停止</h2>
+    <p class="note" id="pause-why" hidden></p>
     <div class="row">
       <button class="btn" id="btn-resume" type="button">再開する</button>
       <button class="btn ghost" id="btn-restart" type="button"><kbd class="cap" data-kn="retry"></kbd>最初から</button>
@@ -1327,10 +1330,17 @@ function draw() {
 }
 
 /* ---------- HUD ---------- */
-const hud = { score: $('h-score'), mult: $('h-mult'), rank: $('h-rank'), lp: $('h-lp'), sub: $('h-sub'), tier: -1, hp: $('h-hp'), hpn: $('h-hpn'), keys: {}, cdn: {} };
+const hud = { score: $('h-score'), mult: $('h-mult'), rank: $('h-rank'), lp: $('h-lp'), sub: $('h-sub'), warn: $('h-warn'), tier: -1, hp: $('h-hp'), hpn: $('h-hpn'), keys: {}, cdn: {} };
 const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 const fmt = (n) => n.toLocaleString('ja-JP');
+function lockWarn() { // tell the player when the mouse is free although the setting says to hold it: after a second, so the moment of asking does not flash a warning
+  if (!ui.grab || !canGrab || grabbed() || (mode !== 'play' && mode !== 'countdown')) { looseSince = 0; if (!hud.warn.hidden) hud.warn.hidden = true; return; }
+  const now = performance.now(); if (!looseSince) looseSince = now;
+  if (now - looseSince < 1000) return;
+  setText(hud.warn, grabErr ? `マウスを固定できません（${grabErr}）　全画面にすると外へ出にくくなります` : 'マウスが固定されていません　画面をクリックしてください'); hud.warn.hidden = false;
+}
 function syncHud() {
+  lockWarn();
   setText(hud.score, fmt(g.score)); setText(hud.mult, '×' + mult().toFixed(1)); 
   if (hud.tier !== g.tier) { hud.tier = g.tier; $('hud').style.setProperty('--tier', g.d.color); setText(hud.rank, g.d.name); }
   const left = g.foes.reduce((n, f) => n + (f.dead ? 0 : 1), 0), rem = g.foes.reduce((n, f) => n + (f.dead ? 0 : Math.max(0, f.hp)), 0);
@@ -1355,7 +1365,11 @@ function startGame(instant) { // retries skip the countdown
   show(null); cv.focus(); grab();
 }
 const retry = () => startGame(true);
-function pause() { if (mode !== 'play' && mode !== 'countdown') return; mode = 'pause'; mouse.down = false; ungrab(); show('pause'); $('btn-resume').focus(); }
+function pause(why) { // why: shown on the pause screen when the game stopped by itself, so the player can tell what took the mouse or the window away
+  if (mode !== 'play' && mode !== 'countdown') return;
+  const el = $('pause-why'); el.textContent = why || ''; el.hidden = !why;
+  mode = 'pause'; mouse.down = false; ungrab(); show('pause'); $('btn-resume').focus();
+}
 function resume() { mode = 'countdown'; countStep = 0.5; count = 1.5; show(null); cv.focus(); grab(); }
 function toMenu() { mode = 'menu'; g = null; ungrab(); view.x = (AW - W) / 2; view.y = (AH - H) / 2; renderLadder(); show('menu'); }
 function renderLadder() { // ranking: how far you have climbed. Endless: pick the difficulty to play at
@@ -1961,14 +1975,15 @@ function compare() {
 /* ---------- input ---------- */
 // optional mouse capture: the pointer cannot leave the game, and an in-game cursor is moved by the raw mouse deltas
 const pcur = $('pcur'), canGrab = !!cv.requestPointerLock;
-let grabTried = false, grabOk = false;
+let grabTried = false, grabOk = false, grabErr = '', dropping = false, looseSince = 0; // grabErr: why the browser last refused. dropping: our own release is on its way
 function grabbed() { return document.pointerLockElement === cv; }
-function grab() { // browsers only allow this from a click or a key press; a refusal just leaves the normal cursor, and the next click in the arena tries again
-  if (!ui.grab || !canGrab || grabbed() || (mode !== 'play' && mode !== 'countdown')) return;
+function grab() { // asked again on every click and key press while the game runs, because browsers only grant it from one of those and may refuse for a moment after Esc
+  if (!ui.grab || !canGrab || (mode !== 'play' && mode !== 'countdown')) return;
+  if (grabbed()) return; // held already; if our own release is still on its way, the change event asks again when it lands
   grabTried = true;
-  try { const pr = cv.requestPointerLock(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
+  try { const pr = cv.requestPointerLock(); if (pr && pr.then) pr.then(() => { grabErr = ''; }, (e) => { grabErr = (e && e.name) || 'Error'; }); } catch (e) { grabErr = (e && e.name) || 'Error'; }
 }
-function ungrab() { if (grabbed()) { try { document.exitPointerLock(); } catch (e) {} } }
+function ungrab() { if (grabbed()) { dropping = true; try { document.exitPointerLock(); } catch (e) { dropping = false; } } }
 const CUR_PX = 30; // size of the cursor at 100%
 function placeCur() { const o = CUR_PX * ui.cursor / 100 * 3 / 32; pcur.style.transform = `translate3d(${(mouse.sx - o).toFixed(1)}px,${(mouse.sy - o).toFixed(1)}px,0)`; } // the tip of the drawing sits at 3,3 of 32
 function applyCursor() { pcur.style.width = pcur.style.height = (CUR_PX * ui.cursor / 100) + 'px'; placeCur(); }
@@ -1976,10 +1991,16 @@ document.addEventListener('pointerlockchange', () => {
   const on = grabbed(); pcur.toggleAttribute('hidden', !on); // an svg element has no .hidden property. When the capture ends the cursor stays hidden until the mouse moves and says where it really is
   if (on) {
     if (mode !== 'play' && mode !== 'countdown') { ungrab(); return; } // granted too late, the game is no longer running
-    grabOk = true; mouse.inside = true; mouse.sx = clamp(mouse.sx, 0, W - 1); mouse.sy = clamp(mouse.sy, 0, H - 1); placeCur();
-  } else if (mode === 'play' || mode === 'countdown') pause(); // the browser itself uses Esc to free the mouse and does not pass the key on, so a freed mouse means pause
+    grabOk = true; grabErr = ''; dropping = false; mouse.inside = true; mouse.sx = clamp(mouse.sx, 0, W - 1); mouse.sy = clamp(mouse.sy, 0, H - 1); placeCur();
+  } else {
+    const mine = dropping; dropping = false;
+    if (mode !== 'play' && mode !== 'countdown') return;
+    if (mine) grab();   // we let go ourselves (a game ended) and a new game began before the release landed: take the mouse again instead of pausing
+    else pause('マウスの固定が外れたため中断しました（Esc を押したときもこうなります）');       // the browser itself uses Esc to free the mouse and does not pass the key on, so a freed mouse means pause
+  }
 });
-document.addEventListener('pointerlockerror', () => {});
+document.addEventListener('pointerlockerror', () => { if (!grabErr) grabErr = 'pointerlockerror'; });
+window.addEventListener('mousedown', () => grab(), true); // any click while the game runs asks for the mouse again if it is not held
 window.addEventListener('mousemove', (e) => {
   if (grabbed()) { mouse.sx = clamp(mouse.sx + (e.movementX || 0), 0, W - 1); mouse.sy = clamp(mouse.sy + (e.movementY || 0), 0, H - 1); placeCur(); }
   else { mouse.sx = e.clientX; mouse.sy = e.clientY; }
@@ -2058,6 +2079,7 @@ window.addEventListener('keydown', (e) => {
   press(e.code, e);
 }, true);
 function press(code, e) { // one bound input went down: a key, or a side button of the mouse
+  grab(); // a key press is also a moment at which the browser will hand over the mouse
   const act = byCode[code]; if (!act) return;
   if (act === 'cam') { if (mode === 'play' || mode === 'countdown') { e.preventDefault(); keys.cam = true; } return; }
   if (act === 'retry') {
@@ -2089,8 +2111,8 @@ window.addEventListener('mousedown', (e) => {
 }, true);
 window.addEventListener('mouseup', (e) => { const code = sideCode(e); if (!code) return; if (sideOurs(code)) e.preventDefault(); if (byCode[code] === 'cam') keys.cam = false; }, true);
 window.addEventListener('auxclick', (e) => { const code = sideCode(e); if (code && sideOurs(code)) e.preventDefault(); }, true);
-window.addEventListener('blur', () => { mouse.down = false; keys.cam = false; pause(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); AU.hidden(document.hidden); });
+window.addEventListener('blur', () => { mouse.down = false; keys.cam = false; pause(grabbed() ? 'マウスを固定中に、ほかのウィンドウへ切り替わったため中断しました' : 'ほかのウィンドウへ切り替わったため中断しました'); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause('画面が隠れたため中断しました'); AU.hidden(document.hidden); });
 window.addEventListener('resize', resize);
 
 $('btn-start').addEventListener('click', startGame);
@@ -2134,7 +2156,7 @@ $('cam-lock').addEventListener('change', () => { ui.lock = true; store.set('ui.l
 $(ui.grab ? 'grab-on' : 'grab-off').checked = true;
 for (const v of [false, true]) $(v ? 'grab-on' : 'grab-off').addEventListener('change', () => { ui.grab = v; store.set('ui.grab', v); grabTried = false; grabNote(); });
 function grabNote() { // say so when the browser or the page that embeds the game refuses the capture
-  const el = $('grab-note'), msg = !canGrab ? 'このブラウザではマウスを固定できません' : (ui.grab && grabTried && !grabOk) ? 'このページではマウスを固定できませんでした' : '';
+  const el = $('grab-note'), msg = !canGrab ? 'このブラウザではマウスを固定できません' : (ui.grab && grabTried && !grabOk) ? `このページではマウスを固定できませんでした${grabErr ? `（${grabErr}）` : ''}` : '';
   el.textContent = msg; el.hidden = !msg; $('grab-on').disabled = !canGrab;
 }
 applyUi();
