@@ -313,7 +313,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
         <p class="st"><b>マウスで移動、キーでスキル</b><span></span></p>
         <div class="stage pad ctl">
           <div class="mouse">
-            <p class="c-mark"><b>左クリック</b>攻撃しながら移動</p>
+            <p class="c-mark"><b>左クリック</b>攻撃しながら移動<small><kbd class="cap" data-kn="amove"></kbd>＋右クリックでも同じ</small></p>
             <svg viewBox="0 0 120 170" aria-hidden="true">
               <path d="M60 6H40A34 34 0 0 0 6 40V72H60Z" fill="rgba(242,193,78,.3)" stroke="#f2c14e" stroke-width="3" stroke-linejoin="round"/>
               <path d="M60 6H80A34 34 0 0 1 114 40V72H60Z" fill="rgba(111,214,201,.3)" stroke="#6fd6c9" stroke-width="3" stroke-linejoin="round"/>
@@ -596,6 +596,7 @@ const ACTIONS = [
   { id: 'blink', code: 'KeyD', name: '瞬間移動', short: '瞬間移動', desc: 'カーソルの位置へ一瞬で移る', cls: 'dodge sep' },
   { id: 'cleanse', code: 'KeyF', name: 'クレンズ', short: 'クレンズ', desc: '動けなくなる効果をすべて解除する', cls: 'dodge' },
   { id: 'inv', code: 'Digit1', name: '無敵', short: '無敵', desc: '1秒のあいだ攻撃を受けない', cls: 'dodge' },
+  { id: 'amove', code: 'ShiftLeft', name: '攻撃しながら移動（同時押し）', desc: 'このキーを押しながら右クリックすると\n左クリックと同じく攻撃しながら移動する', hud: false },
   { id: 'cam', code: 'Space', name: 'カメラを自機に合わせる', desc: '押すと自機が画面の中心になる\n押している間は中心のまま追い続ける', hud: false },
   { id: 'retry', code: 'KeyG', name: 'リトライ', desc: 'いつでもすぐに最初からやり直す', hud: false },
 ];
@@ -605,6 +606,10 @@ const KEY_LABEL = { Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'BS',
 const keyName = (c) => c.startsWith('Mouse') ? 'MB' + (+c.slice(5) + 1) : c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c.startsWith('Numpad') ? 'Num' + c.slice(6) : (KEY_LABEL[c] || c);
 const binds = {}, byCode = {};
 { const saved = store.get('keys', null) || {}; for (const a of ACTIONS) binds[a.id] = typeof saved[a.id] === 'string' ? saved[a.id] : a.code;
+  for (const a of ACTIONS) if (typeof saved[a.id] !== 'string') { // an action added after the player saved their keys: if its usual key is already taken by one of theirs, give it a free one and leave theirs alone
+    const taken = (c) => ACTIONS.some(o => o.id !== a.id && binds[o.id] === c);
+    if (taken(binds[a.id])) binds[a.id] = ['KeyA', 'ControlLeft', 'AltLeft', 'CapsLock', 'KeyZ', 'KeyX'].find(c => !taken(c)) || a.code;
+  }
   if (new Set(Object.values(binds)).size < ACTIONS.length) for (const a of ACTIONS) binds[a.id] = a.code; }
 const ANAME = Object.fromEntries(ACTIONS.map(a => [a.id, a.name]));
 const TIERS = [['ブロンズ', '#c8875a'], ['シルバー', '#b9c4cc'], ['ゴールド', '#e8b53a'], ['プラチナ', '#58c9bd'], ['エメラルド', '#3fcf7a'],
@@ -628,7 +633,7 @@ const bg = document.createElement('canvas');
 let W = 0, H = 0, DPR = 1, S = 1;   // W, H: the visible screen
 let AW = 0, AH = 0;                  // the arena is larger than the screen
 const view = { x: 0, y: 0 };         // camera: top-left corner of the screen, in arena coordinates
-const keys = { cam: false };
+const keys = { cam: false, amove: false }; // amove: the key that turns a right click into an attack-move is held
 const ui = { hud: store.get('ui.hud', 100), panel: store.get('ui.panel', 100), cursor: clamp(+store.get('ui.cursor', 100) || 100, 50, 300), lock: store.get('ui.lock', false) === true, grab: store.get('ui.grab', true) !== false,
   raw: store.get('ui.raw', false) === true, sens: clamp(+store.get('ui.sens', 100) || 100, 30, 300) }; // raw: hold the mouse with the operating system's speed and acceleration left out. sens: speed of the held cursor, in percent // the mouse is kept inside the game unless the player switched that off
 function resize() {
@@ -761,7 +766,7 @@ function command(btn, x, y, fresh) {
   if (fresh) for (const f of g.foes) if (!f.dead && Math.hypot(f.x - x, f.y - y) < f.r * 1.3 + 12 * S) { // clicked an enemy: attack that one
     p.target = f; p.auto = false; p.amove = null; mouse.onFoe = true; if (show) g.fx.push({ kind: 'click', x: f.x, y: f.y, t: 0, max: 0.35, color: COL.mark }); return;
   }
-  if (btn === 0) { // attack-move: walk there, stopping to attack whatever comes into range
+  if (btn === 0 || keys.amove) { // attack-move, by the left button or by the right button with its key held: walk there, stopping to attack whatever comes into range
     const pad = 26 * S; p.amove = { x: clamp(x, pad, AW - pad), y: clamp(y, pad, AH - pad) };
     if (fresh) p.target = null;
     if (show) { p.rangeShow = 0.8; g.fx.push({ kind: 'click', x: p.amove.x, y: p.amove.y, t: 0, max: 0.35, color: COL.mark }); }
@@ -1373,7 +1378,7 @@ const retry = () => startGame(true);
 function pause(why) { // why: shown on the pause screen when the game stopped by itself, so the player can tell what took the mouse or the window away
   if (mode !== 'play' && mode !== 'countdown') return;
   const el = $('pause-why'); el.textContent = why ? why + '\n画面のどこかをクリックすると再開します' : ''; el.hidden = !why; pausedByItself = !!why;
-  mode = 'pause'; mouse.down = false; ungrab(); show('pause'); $('btn-resume').focus();
+  mode = 'pause'; mouse.down = false; keys.cam = keys.amove = false; ungrab(); show('pause'); $('btn-resume').focus(); // a key released while the game is stopped must not stay held
 }
 let pausedByItself = false; // the game stopped without the player asking: then one click anywhere, the click that brings the window back, resumes
 function resume() { pausedByItself = false; mode = 'countdown'; countStep = 0.5; count = 1.5; show(null); cv.focus(); grab(); }
@@ -2096,7 +2101,7 @@ window.addEventListener('keydown', (e) => {
 function press(code, e) { // one bound input went down: a key, or a side button of the mouse
   grab(); // a key press is also a moment at which the browser will hand over the mouse
   const act = byCode[code]; if (!act) return;
-  if (act === 'cam') { if (mode === 'play' || mode === 'countdown') { e.preventDefault(); keys.cam = true; } return; }
+  if (act === 'cam' || act === 'amove') { if (mode === 'play' || mode === 'countdown') { e.preventDefault(); keys[act] = true; } return; } // held keys: they act for as long as they are down
   if (act === 'retry') {
     if (e.repeat) return;
     const onControl = !!(e.target && e.target.closest && e.target.closest('button,a,input'));
@@ -2114,7 +2119,7 @@ function press(code, e) { // one bound input went down: a key, or a side button 
     case 'blink': case 'cleanse': case 'inv': spell(act); break;
   }
 }
-window.addEventListener('keyup', (e) => { if (byCode[e.code] === 'cam') keys.cam = false; });
+window.addEventListener('keyup', (e) => { const act = byCode[e.code]; if (act === 'cam' || act === 'amove') keys[act] = false; });
 // the side buttons of the mouse (back, forward and any beyond them) can be bound like keys. Left, right and middle stay as they are.
 const sideCode = (e) => e.button >= 3 ? 'Mouse' + e.button : null;
 const sideOurs = (code) => !!listening || !!byCode[code] || mode === 'play' || mode === 'countdown'; // only then is the browser kept from going back or forward
@@ -2124,9 +2129,9 @@ window.addEventListener('mousedown', (e) => {
   if (listening) { e.stopPropagation(); captureKey(code); return; }
   press(code, e);
 }, true);
-window.addEventListener('mouseup', (e) => { const code = sideCode(e); if (!code) return; if (sideOurs(code)) e.preventDefault(); if (byCode[code] === 'cam') keys.cam = false; }, true);
+window.addEventListener('mouseup', (e) => { const code = sideCode(e); if (!code) return; if (sideOurs(code)) e.preventDefault(); const act = byCode[code]; if (act === 'cam' || act === 'amove') keys[act] = false; }, true);
 window.addEventListener('auxclick', (e) => { const code = sideCode(e); if (code && sideOurs(code)) e.preventDefault(); }, true);
-window.addEventListener('blur', () => { mouse.down = false; keys.cam = false; pause(grabbed() ? 'マウスを固定中に、ほかのウィンドウへ切り替わったため中断しました' : 'ほかのウィンドウへ切り替わったため中断しました'); });
+window.addEventListener('blur', () => { mouse.down = false; keys.cam = keys.amove = false; pause(grabbed() ? 'マウスを固定中に、ほかのウィンドウへ切り替わったため中断しました' : 'ほかのウィンドウへ切り替わったため中断しました'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause('画面が隠れたため中断しました'); AU.hidden(document.hidden); });
 window.addEventListener('resize', resize);
 
