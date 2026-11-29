@@ -130,7 +130,7 @@ input[type=text]{font:inherit;font-size:14px;padding:10px;min-width:0;flex:1 1 2
 input[type=text]:focus-visible{outline:2px solid var(--self);outline-offset:1px}
 input[type=text]{-webkit-user-select:text;user-select:text} /* the code fields stay selectable; nothing else on the screens is */
 #rec-chart{display:block;width:100%;max-width:560px;height:120px}
-#r-past,#cmp-note{white-space:pre-line}
+#r-past,#r-freq,#cmp-note{white-space:pre-line}
 
 kbd.cap{display:inline-block;min-width:34px;padding:2px 8px;border:1px solid rgba(219,228,222,.5);border-bottom-width:3px;border-radius:4px;background:var(--ink-2);font-family:var(--font-body);font-weight:700;font-size:13px;text-align:center;white-space:nowrap}
 
@@ -209,7 +209,7 @@ button:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
 .score-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px}
 .score-line b{font-family:var(--font-display);font-weight:400;font-size:clamp(40px,8vw,64px);line-height:1;font-variant-numeric:tabular-nums}
 .score-line .best-tag{font-size:14px;color:var(--mark);font-weight:700}
-.rank-name{font-family:var(--font-display);font-size:clamp(40px,9vw,80px);line-height:1.1;text-wrap:balance}
+.rank-name{font-family:var(--font-display);font-size:clamp(40px,9vw,72px);line-height:1.05;text-wrap:balance}
 .ladder{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;padding:0;list-style:none}
 .ladder li{font-size:12px;font-weight:700;line-height:1.4;padding:3px 10px;border:1px solid currentColor;border-radius:999px;opacity:.5}
 .ladder li.reached{opacity:1}
@@ -219,8 +219,8 @@ button:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
 #best-note{white-space:pre-line}
 a.btn{display:inline-block;text-decoration:none;line-height:inherit}
 a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
-.result-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px 40px;align-items:start}
-.stats{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;margin:0;font-size:15px}
+.result-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px 40px;align-items:start}
+.stats{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:0;font-size:15px}
 .stats dt{color:var(--mute);white-space:nowrap}
 .stats dd{margin:0;font-variant-numeric:tabular-nums;font-weight:500}
 .mapbox{display:flex;flex-direction:column;gap:8px;width:280px;max-width:100%}
@@ -502,10 +502,11 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
       <p class="note" id="r-reason"></p>
     </div>
     <div class="result-grid">
-      <div style="display:flex;flex-direction:column;gap:22px">
+      <div style="display:flex;flex-direction:column;gap:16px">
         <dl class="stats">
           <dt>生存</dt><dd id="r-time"></dd>
           <dt>命中</dt><dd id="r-aim"></dd>
+          <dt>スキル頻度</dt><dd id="r-freq"></dd>
           <dt>被弾</dt><dd id="r-hit"></dd>
           <dt>警告パネル</dt><dd id="r-map"></dd>
           <dt>これまで</dt><dd id="r-past"></dd>
@@ -725,7 +726,8 @@ function newGame() {
     panel: { next: rand(6, 10), ev: null, last: '' },
     score: 0, combo: 0, maxCombo: 0,
     st: { qCast: 0, qHit: 0, wCast: 0, wHit: 0, rCast: 0, rHit: 0, eCast: 0, eHit: 0, aaHit: 0, kills: 0, hits: 0,
-      warnN: 0, warnOk: 0, warnRts: [] },
+      warnN: 0, warnOk: 0, warnRts: [],
+      idle: { q: 0, w: 0, e: 0, r: 0 } }, // seconds each attack skill sat ready, with an enemy on the field, and was not used
     map: newMap(), flash: 0, shake: 0,
   };
   if (opt.target) spawnWave();
@@ -749,7 +751,7 @@ function command(btn, x, y, fresh) {
   if (btn === 0) { // attack-move: walk there, stopping to attack whatever comes into range
     const pad = 26 * S; p.amove = { x: clamp(x, pad, AW - pad), y: clamp(y, pad, AH - pad) };
     if (fresh) p.target = null;
-    if (show) { p.rangeShow = 0.5; g.fx.push({ kind: 'click', x: p.amove.x, y: p.amove.y, t: 0, max: 0.35, color: COL.mark }); }
+    if (show) { p.rangeShow = 0.8; g.fx.push({ kind: 'click', x: p.amove.x, y: p.amove.y, t: 0, max: 0.35, color: COL.mark }); }
   } else { p.target = null; p.amove = null; p.aaWind = 0; setDest(x, y, show); } // plain move: also cancels an attack that has not gone out yet
 }
 function aimAngle() { const p = g.p; const dx = mouse.x - p.x, dy = mouse.y - p.y; return (dx || dy) ? Math.atan2(dy, dx) : p.face; }
@@ -950,6 +952,7 @@ function update(dt) {
   if (!g.endless && !opt.target && g.tier < TOP && g.tierT >= tierSec()) promote();
   const d = g.d, p = g.p;
   for (const k in g.cd) g.cd[k] = Math.max(0, g.cd[k] - dt);
+  if (opt.target && g.foes.some(f => !f.dead && f.born <= 0)) for (const k in g.st.idle) if (g.cd[k] <= 0) g.st.idle[k] += dt; // a skill that is ready while there is something to hit is time left unused
 
   // player
   const ox = p.x, oy = p.y;
@@ -1218,7 +1221,11 @@ function drawScene() {
     else if (e.kind === 'click') { ctx.strokeStyle = hexA(e.color || COL.self, 0.9 * (1 - k)); ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.arc(e.x, e.y, (16 - 12 * k) * S, 0, TAU); ctx.stroke(); }
     else { ctx.strokeStyle = hexA(e.color, 1 - k); ctx.lineWidth = 4 * S * (1 - k) + 1; ctx.beginPath(); ctx.arc(e.x, e.y, e.r * (0.3 + 0.7 * k), 0, TAU); ctx.stroke(); }
   }
-  if (p.rangeShow > 0) { ctx.strokeStyle = hexA(COL.self, 0.35 * p.rangeShow / 0.5); ctx.lineWidth = 1.5 * S; ctx.beginPath(); ctx.arc(p.x, p.y, AA_RANGE * S, 0, TAU); ctx.stroke(); } // basic attack range, shown on an attack-move
+  if (p.rangeShow > 0) { // basic attack range, shown on an attack-move: a thick dashed ring in your own colour with a faint fill, so it cannot be taken for one of the pale rings of the floor
+    const k = Math.min(1, p.rangeShow / 0.3), R = AA_RANGE * S;
+    ctx.fillStyle = hexA(COL.self, 0.07 * k); ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill();
+    ctx.strokeStyle = hexA(COL.self, 0.95 * k); ctx.lineWidth = 3 * S; ctx.setLineDash([14 * S, 9 * S]); ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+  }
   if (p.target && !p.target.dead) { const f = p.target; ctx.strokeStyle = hexA(COL.self, 0.8); ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.3 + 15 * S, 0, TAU); ctx.stroke(); } // who your basic attacks are aimed at
   // enemy units
   for (const f of g.foes) if (!f.dead) drawFoe(f);
@@ -1407,12 +1414,18 @@ function end() {
   $('r-advice').textContent = advice(g.map, st).split('\n').map(line => line + '。').join('\n'); // one sentence per line, each closed with 。
   $('map-now').checked = true; drawMap(g.map);
   if (!opt.target) $('r-aim').textContent = 'オフ';
+  { // how often the skills were used: casts per second, and the time each attack skill was ready but left unused
+    const sec = Math.max(1, g.t), per = (n) => (n / sec).toFixed(2), idle = (k) => st.idle[k].toFixed(1) + '秒';
+    $('r-freq').textContent = !opt.target ? 'オフ' : `1秒あたり ${per(st.qCast + st.wCast + st.eCast + st.rCast)}回（Q ${per(st.qCast)}　W ${per(st.wCast)}　E ${per(st.eCast)}　R ${per(st.rCast)}）\n使わなかった時間　Q ${idle('q')}　W ${idle('w')}　E ${idle('e')}　R ${idle('r')}`;
+  }
   if (!opt.panel) $('r-map').textContent = 'オフ';
   $('r-mode').textContent = (g.endless ? 'エンドレスモードの難易度' : '到達ランク') + (presetOf() === 'full' ? '' : `（${modeName()}）`);
   { // keep this run and say how it sits against earlier ones
     const k = runKey(), runs = loadRuns(), prev = summary(runs.filter(r => r.k === k)), diff = (v) => (v >= 0 ? '+' : '−') + fmt(Math.abs(Math.round(v)));
     $('r-past').textContent = prev ? `全体の平均 ${fmt(Math.round(prev.avg))}（今回は ${diff(g.score - prev.avg)}）\n直近${Math.min(10, prev.n)}回の平均 ${fmt(Math.round(prev.recent))}（今回は ${diff(g.score - prev.recent)}）` : 'この組み合わせでは今回が最初の記録です。';
-    runs.push({ k, d: Date.now(), s: g.score, r: g.tier, t: Math.round(g.t), qh: st.qHit, qc: st.qCast, wh: st.wHit, wc: st.wCast, eh: st.eHit, ec: st.eCast, rh: st.rHit, rc: st.rCast, h: st.hits, fo: 0, fn: 0, wo: st.warnOk, wn: st.warnN });
+    runs.push({ k, d: Date.now(), s: g.score, r: g.tier, t: Math.round(g.t), qh: st.qHit, qc: st.qCast, wh: st.wHit, wc: st.wCast, eh: st.eHit, ec: st.eCast, rh: st.rHit, rc: st.rCast, h: st.hits, fo: 0, fn: 0, wo: st.warnOk, wn: st.warnN,
+      qi: opt.target ? +st.idle.q.toFixed(1) : null, wi: opt.target ? +st.idle.w.toFixed(1) : null, ei: opt.target ? +st.idle.e.toFixed(1) : null, ri: opt.target ? +st.idle.r.toFixed(1) : null, // ready-but-unused seconds per attack skill
+      tt: +g.t.toFixed(1) }); // tt: the play time to a tenth of a second, the base for those seconds
     while (runs.length > RUNS_MAX) runs.shift();
     store.set('runs', runs);
   }
@@ -1854,7 +1867,10 @@ function summary(runs) {
   const sum = (f) => runs.reduce((a, r) => a + f(r), 0), last = runs.slice(-10), rate = (a, b) => { const B = sum(b); return B ? sum(a) / B : null; };
   return { n, best: Math.max(...runs.map(r => r.s)), tier: Math.max(...runs.map(r => r.r)), avg: sum(r => r.s) / n, recent: last.reduce((a, r) => a + r.s, 0) / last.length,
     rank: sum(r => r.r) / n, time: sum(r => r.t) / n, acc: rate(r => r.qh + r.wh + r.rh + (r.eh || 0), r => r.qc + r.wc + r.rc + (r.ec || 0)), flank: rate(r => r.fo, r => r.fn), warn: rate(r => r.wo, r => r.wn),
-    hpm: sum(r => r.h) / Math.max(1, sum(r => r.t)) * 60 };
+    hpm: sum(r => r.h) / Math.max(1, sum(r => r.t)) * 60,
+    cps: sum(r => r.qc + r.wc + r.rc + (r.ec || 0)) / Math.max(1, sum(r => r.t)), // attack skill casts per second
+    idle: (() => { const u = runs.filter(r => r.qi != null), t = u.reduce((a, r) => a + (r.tt || r.t), 0); // share of the time each attack skill was ready and unused; runs saved before this was recorded are left out
+      return t ? { q: u.reduce((a, r) => a + r.qi, 0) / t, w: u.reduce((a, r) => a + r.wi, 0) / t, e: u.reduce((a, r) => a + r.ei, 0) / t, r: u.reduce((a, r) => a + r.ri, 0) / t } : null; })() };
 }
 // code: SD1 + eleven base-36 numbers + a checksum, so it survives being pasted with the rest of a post around it
 const codeSum = (f) => f.reduce((a, v, i) => (a + v * (i + 3)) % 1296, 7);
@@ -1882,7 +1898,9 @@ function renderRecords() {
   const k = runKey(), runs = loadRuns().filter(r => r.k === k), all = summary(runs), rec = summary(runs.slice(-10)), last = summary(runs.slice(-1));
   $('rec-mode').textContent = `${bitsName(k)}　プレイ ${runs.length}回` + (all ? `　自己ベスト ${fmt(all.best)}　最高ランク ${TIERS[all.tier].name}` : '');
   const M = [['スコア', (q) => fmt(Math.round(q.avg))], ['到達ランク', (q) => TIERS[Math.round(q.rank)].name], ['生存時間', (q) => clock(q.time)], ['命中率', (q) => pc(q.acc)],
-    ['被弾（1分あたり）', (q) => q.hpm.toFixed(1) + '回'], ['警告への対応率', (q) => pc(q.warn)]];
+    ['被弾（1分あたり）', (q) => q.hpm.toFixed(1) + '回'], ['警告への対応率', (q) => pc(q.warn)],
+    ['スキル使用（1秒あたり）', (q) => k & 1 ? q.cps.toFixed(2) + '回' : '—'],
+    ['使えたのに使わなかった時間', (q) => q.idle ? `Q ${pc(q.idle.q)}　W ${pc(q.idle.w)}　E ${pc(q.idle.e)}　R ${pc(q.idle.r)}` : '—']];
   if (all) table($('rec-table'), ['', '前回', `直近${Math.min(10, runs.length)}回の平均`, '全体の平均'], M.map(([name, f]) => [name, f(last), f(rec), f(all)]));
   else table($('rec-table'), ['まだ記録がありません'], []);
   // score trend, last 30 runs
