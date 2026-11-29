@@ -376,7 +376,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
           <img data-src="howto/score.webp" alt="敵を倒して昇格した場面。左上にスコアと倍率、中央に昇格の表示">
           <svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
           <span class="tag c-mark" data-at="20,36" data-to="18,7.4">当て続けると倍率アップ<small>最大 ×3.0　攻撃を受けると ×1.0</small></span>
-          <span class="tag c-mark" data-at="76,31" data-to="68.6,22.5">昇格で +500</span>
+          <span class="tag c-mark" data-at="76,36" data-to="68.6,22.5">昇格で +500<small>速く倒すほどボーナス</small></span>
           <span class="tag c-chart" data-a="r" data-at="27,82" data-to="30.3,94.6">HPは回復しない</span>
         </div>
       </div>
@@ -437,7 +437,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
     </div>
     <p class="note" id="fx-note"></p>
     <h3>キーの割り当て</h3>
-    <p class="note">変えたい操作のボタンを押してから新しいキーを押します<br>ほかの操作で使っているキーを選ぶと2つの操作のキーが入れ替わります<br>取り消すには Esc を押します</p>
+    <p class="note">変えたい操作のボタンを押してから新しいキーを押します<br>マウスのサイドボタンも割り当てられます<br>ほかの操作で使っているキーを選ぶと2つの操作のキーが入れ替わります<br>取り消すには Esc を押します</p>
     <dl class="binds" id="binds"></dl>
     <div class="sec" id="sec-reset">
       <h3>成績</h3>
@@ -507,6 +507,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
           <dt>生存</dt><dd id="r-time"></dd>
           <dt>命中</dt><dd id="r-aim"></dd>
           <dt>スキル頻度</dt><dd id="r-freq"></dd>
+          <dt>クリア時間</dt><dd id="r-clear"></dd>
           <dt>被弾</dt><dd id="r-hit"></dd>
           <dt>警告パネル</dt><dd id="r-map"></dd>
           <dt>これまで</dt><dd id="r-past"></dd>
@@ -570,6 +571,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- tuning ---------- */
 const HURT = 0.7; // every hit you take is scaled by this: the overall difficulty knob for damage
+const PAR_DPS = 1; // speed bonus: a wave cleared at this many points of enemy health a second is worth half of the full bonus
 const TIER_SEC = 25; // with the target switched off, ranks are earned by surviving this long
 const SPEED = 320, QSPEED = 1250, QRANGE = 740, QCD = 1.1, WCD = 5, WRANGE = 620, WDELAY = 0.3, ECD = 6, ERAD = 135;
 const RCD = 20, DCD = 14, INV_SEC = 1, BLINK = 300;
@@ -590,7 +592,7 @@ const ACTIONS = [
 const KEY_LABEL = { Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'BS', Delete: 'Del', CapsLock: 'Caps', ShiftLeft: '左Shift', ShiftRight: '右Shift',
   ControlLeft: '左Ctrl', ControlRight: '右Ctrl', AltLeft: '左Alt', AltRight: '右Alt', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
   Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', IntlRo: 'ろ', IntlYen: '¥', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
-const keyName = (c) => c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c.startsWith('Numpad') ? 'Num' + c.slice(6) : (KEY_LABEL[c] || c);
+const keyName = (c) => c.startsWith('Mouse') ? 'MB' + (+c.slice(5) + 1) : c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c.startsWith('Numpad') ? 'Num' + c.slice(6) : (KEY_LABEL[c] || c);
 const binds = {}, byCode = {};
 { const saved = store.get('keys', null) || {}; for (const a of ACTIONS) binds[a.id] = typeof saved[a.id] === 'string' ? saved[a.id] : a.code;
   if (new Set(Object.values(binds)).size < ACTIONS.length) for (const a of ACTIONS) binds[a.id] = a.code; }
@@ -719,7 +721,7 @@ function newGame() {
   const p = { x: AW / 2, y: AH / 2, tx: AW / 2, ty: AH / 2, vx: 0, vy: 0, r: 17 * S, hp: 100, dash: null, face: -Math.PI / 2, inv: 0, cast: null, queue: null, root: 0, pull: null, hold: false, target: null, auto: false, amove: null, aaCd: 0, aaWind: 0, rangeShow: 0 };
   g = {
     d: TIERS[play.mode === 'endless' ? play.tier : 0], tier: play.mode === 'endless' ? play.tier : 0, endless: play.mode === 'endless', waveN: 1, tierT: 0, t: 0, over: false, banner: 0, bannerText: '',
-    p, foes: [], respawn: [], waveT: 0, waveMax: 1,
+    p, foes: [], respawn: [], waveT: 0, waveMax: 1, waveStart: 0, clears: [], speedPts: 0, bannerSub: '', // clears: seconds each wave took, from its arrival to its last enemy
     shots: [], autos: [], blasts: [], beams: [], bolts: [], rings: [], fx: [], texts: [],
     cd: { q: 0, w: 0, e: 0, r: 0, blink: 0, cleanse: 0, inv: 0 },
     nextThreat: 1.4,
@@ -839,7 +841,11 @@ function spawnFoe(type) {
     ang: Math.atan2(y - p.y, x - p.x), av: (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 1.1), turn: rand(0.7, 1.8), still: 0, roam: null });
   return hp;
 }
-function spawnWave() { g.waveMax = 0; for (const type of WAVES[g.tier]) g.waveMax += spawnFoe(type); }
+function spawnWave() { g.waveMax = 0; g.waveStart = g.t; for (const type of WAVES[g.tier]) g.waveMax += spawnFoe(type); }
+function clearBonus() { // the last enemy of a wave went down: note how long the wave took and pay for speed. 1000 for an instant clear, 500 at the par time, nothing from twice the par time
+  const t = g.t - g.waveStart, par = g.waveMax / PAR_DPS, pts = Math.round(1000 * clamp(1 - t / (2 * par), 0, 1));
+  g.clears.push(t); g.speedPts += pts; g.score += pts; g.bannerSub = `クリア ${t.toFixed(1)}秒　速さボーナス +${fmt(pts)}`;
+}
 function hitFoe(f, dmg, base, light) { // light = a basic attack: small damage, no combo, quiet feedback
   if (f.dead) return; f.hp -= dmg; f.flash = light ? 0.06 : 0.15; juice(light ? 'aahit' : 'hit', f.x, f.y, { combo: g.combo });
   if (light) { const pts = Math.round(base * mult()); g.score += pts; floatText(f.x + rand(-16, 16) * S, f.y - f.r * 1.8, '+' + pts, COL.self); }
@@ -848,9 +854,9 @@ function hitFoe(f, dmg, base, light) { // light = a basic attack: small damage, 
     f.dead = true; g.st.kills++; addScore(300, f.x, f.y - f.r * 3.2, COL.mark, '撃破'); juice('kill', f.x, f.y);
     g.fx.push({ kind: 'burst', x: f.x, y: f.y, t: 0, max: 0.4, color: COL.mark, r: 70 * S });
     if (g.endless) { // endless: the same wave again, no promotion
-      if (!g.foes.some(q => !q.dead)) { g.waveN++; g.waveT = 0.9; g.score += 300; g.banner = 1.3; g.bannerText = `ウェーブ ${g.waveN}`; juice('promote', g.p.x, g.p.y, { color: g.d.color }); }
+      if (!g.foes.some(q => !q.dead)) { clearBonus(); g.waveN++; g.waveT = 0.9; g.score += 300; g.banner = 1.3; g.bannerText = `ウェーブ ${g.waveN}`; juice('promote', g.p.x, g.p.y, { color: g.d.color }); }
     }
-    else if (g.tier < TOP) { if (!g.foes.some(q => !q.dead)) { promote(); g.waveT = 0.9; } } // all down: next rank, then a bigger wave
+    else if (g.tier < TOP) { if (!g.foes.some(q => !q.dead)) { clearBonus(); promote(); g.waveT = 0.9; } } // all down: next rank, then a bigger wave
     else g.respawn.push({ t: 1.6, type: WAVES[TOP][Math.floor(Math.random() * WAVES[TOP].length)] }); // at the top the fight never thins out
   }
 }
@@ -1301,6 +1307,10 @@ function draw() {
     ctx.globalAlpha = Math.min(1, g.banner / 0.4);
     ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(12,18,22,0.85)'; ctx.strokeText(g.bannerText, W / 2, H * 0.2);
     ctx.fillStyle = g.d.color; ctx.fillText(g.bannerText, W / 2, H * 0.2);
+    if (g.bannerSub) { // second line: how long the wave took and what the speed was worth
+      ctx.font = `700 ${Math.round(21 * Math.max(S, 0.8))}px ${FONT_B}`; const y = H * 0.2 + 46 * S;
+      ctx.lineWidth = 5; ctx.strokeText(g.bannerSub, W / 2, y); ctx.fillStyle = COL.chart; ctx.fillText(g.bannerSub, W / 2, y);
+    }
     ctx.globalAlpha = 1;
   }
   if (mode === 'countdown') {
@@ -1320,7 +1330,8 @@ function syncHud() {
   const left = g.foes.reduce((n, f) => n + (f.dead ? 0 : 1), 0), rem = g.foes.reduce((n, f) => n + (f.dead ? 0 : Math.max(0, f.hp)), 0);
   const wave = g.waveT > 0 ? 0 : clamp(1 - rem / g.waveMax, 0, 1), prog = g.endless ? (opt.target ? wave : 1) : g.tier >= TOP ? 1 : opt.target ? wave : g.tierT / tierSec();
   hud.lp.style.transform = `scaleX(${prog.toFixed(3)})`;
-  setText(hud.sub, g.endless ? (opt.target ? `エンドレス　ウェーブ ${g.waveN}　敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体` : `エンドレス　生存 ${clock(g.t)}`) : g.tier >= TOP ? `生存 ${clock(g.t)}` : opt.target ? `昇格まで 敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体` : `昇格まで ${Math.max(1, Math.ceil(tierSec() - g.tierT))}秒`);
+  const took = g.waveT > 0 ? '' : `　${(g.t - g.waveStart).toFixed(1)}秒`; // the clock of the wave on the field
+  setText(hud.sub, g.endless ? (opt.target ? `エンドレス　ウェーブ ${g.waveN}　敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体${took}` : `エンドレス　生存 ${clock(g.t)}`) : g.tier >= TOP ? `生存 ${clock(g.t)}` : opt.target ? `昇格まで 敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体${took}` : `昇格まで ${Math.max(1, Math.ceil(tierSec() - g.tierT))}秒`);
   hud.hp.style.transform = `scaleX(${(g.p.hp / 100).toFixed(3)})`; setText(hud.hpn, `${Math.ceil(g.p.hp)} / 100`);
   for (const id in hud.keys) { // dimming wipe plus the seconds left, as on a MOBA skill bar
     const v = g.cd[id]; hud.keys[id].style.setProperty('--cd', (v / CDMAX[id]).toFixed(3));
@@ -1414,6 +1425,10 @@ function end() {
   $('r-advice').textContent = advice(g.map, st).split('\n').map(line => line + '。').join('\n'); // one sentence per line, each closed with 。
   $('map-now').checked = true; drawMap(g.map);
   if (!opt.target) $('r-aim').textContent = 'オフ';
+  { // how fast the waves were cleared
+    const c = g.clears, n = c.length;
+    $('r-clear').textContent = !opt.target ? 'オフ' : !n ? 'まだクリアしていません' : `${n}回　平均 ${(c.reduce((a, b) => a + b, 0) / n).toFixed(1)}秒　最速 ${Math.min(...c).toFixed(1)}秒　速さボーナス +${fmt(g.speedPts)}`;
+  }
   { // how often the skills were used: casts per second, and the time each attack skill was ready but left unused
     const sec = Math.max(1, g.t), per = (n) => (n / sec).toFixed(2), idle = (k) => st.idle[k].toFixed(1) + '秒';
     $('r-freq').textContent = !opt.target ? 'オフ' : `1秒あたり ${per(st.qCast + st.wCast + st.eCast + st.rCast)}回（Q ${per(st.qCast)}　W ${per(st.wCast)}　E ${per(st.eCast)}　R ${per(st.rCast)}）\n使わなかった時間　Q ${idle('q')}　W ${idle('w')}　E ${idle('e')}　R ${idle('r')}`;
@@ -1425,7 +1440,8 @@ function end() {
     $('r-past').textContent = prev ? `全体の平均 ${fmt(Math.round(prev.avg))}（今回は ${diff(g.score - prev.avg)}）\n直近${Math.min(10, prev.n)}回の平均 ${fmt(Math.round(prev.recent))}（今回は ${diff(g.score - prev.recent)}）` : 'この組み合わせでは今回が最初の記録です。';
     runs.push({ k, d: Date.now(), s: g.score, r: g.tier, t: Math.round(g.t), qh: st.qHit, qc: st.qCast, wh: st.wHit, wc: st.wCast, eh: st.eHit, ec: st.eCast, rh: st.rHit, rc: st.rCast, h: st.hits, fo: 0, fn: 0, wo: st.warnOk, wn: st.warnN,
       qi: opt.target ? +st.idle.q.toFixed(1) : null, wi: opt.target ? +st.idle.w.toFixed(1) : null, ei: opt.target ? +st.idle.e.toFixed(1) : null, ri: opt.target ? +st.idle.r.toFixed(1) : null, // ready-but-unused seconds per attack skill
-      tt: +g.t.toFixed(1) }); // tt: the play time to a tenth of a second, the base for those seconds
+      tt: +g.t.toFixed(1), // tt: the play time to a tenth of a second, the base for those seconds
+      cn: g.clears.length, ca: g.clears.length ? +(g.clears.reduce((a, b) => a + b, 0) / g.clears.length).toFixed(1) : null, cb: g.speedPts }); // waves cleared, average seconds per clear, speed bonus earned
     while (runs.length > RUNS_MAX) runs.shift();
     store.set('runs', runs);
   }
@@ -1869,6 +1885,7 @@ function summary(runs) {
     rank: sum(r => r.r) / n, time: sum(r => r.t) / n, acc: rate(r => r.qh + r.wh + r.rh + (r.eh || 0), r => r.qc + r.wc + r.rc + (r.ec || 0)), flank: rate(r => r.fo, r => r.fn), warn: rate(r => r.wo, r => r.wn),
     hpm: sum(r => r.h) / Math.max(1, sum(r => r.t)) * 60,
     cps: sum(r => r.qc + r.wc + r.rc + (r.ec || 0)) / Math.max(1, sum(r => r.t)), // attack skill casts per second
+    clear: (() => { const n = sum(r => r.cn || 0); return n ? sum(r => (r.ca || 0) * (r.cn || 0)) / n : null; })(), // average seconds to clear a wave
     idle: (() => { const u = runs.filter(r => r.qi != null), t = u.reduce((a, r) => a + (r.tt || r.t), 0); // share of the time each attack skill was ready and unused; runs saved before this was recorded are left out
       return t ? { q: u.reduce((a, r) => a + r.qi, 0) / t, w: u.reduce((a, r) => a + r.wi, 0) / t, e: u.reduce((a, r) => a + r.ei, 0) / t, r: u.reduce((a, r) => a + r.ri, 0) / t } : null; })() };
 }
@@ -1899,6 +1916,7 @@ function renderRecords() {
   $('rec-mode').textContent = `${bitsName(k)}　プレイ ${runs.length}回` + (all ? `　自己ベスト ${fmt(all.best)}　最高ランク ${TIERS[all.tier].name}` : '');
   const M = [['スコア', (q) => fmt(Math.round(q.avg))], ['到達ランク', (q) => TIERS[Math.round(q.rank)].name], ['生存時間', (q) => clock(q.time)], ['命中率', (q) => pc(q.acc)],
     ['被弾（1分あたり）', (q) => q.hpm.toFixed(1) + '回'], ['警告への対応率', (q) => pc(q.warn)],
+    ['クリア時間（平均）', (q) => q.clear == null ? '—' : q.clear.toFixed(1) + '秒'],
     ['スキル使用（1秒あたり）', (q) => k & 1 ? q.cps.toFixed(2) + '回' : '—'],
     ['使えたのに使わなかった時間', (q) => q.idle ? `Q ${pc(q.idle.q)}　W ${pc(q.idle.w)}　E ${pc(q.idle.e)}　R ${pc(q.idle.r)}` : '—']];
   if (all) table($('rec-table'), ['', '前回', `直近${Math.min(10, runs.length)}回の平均`, '全体の平均'], M.map(([name, f]) => [name, f(last), f(rec), f(all)]));
@@ -2027,7 +2045,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!panels.howto.hidden && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) { e.preventDefault(); showSlide(slideAt + (e.code === 'ArrowRight' ? 1 : -1)); return; } // the arrow keys turn the how-to slides
-  const act = byCode[e.code]; if (!act) return;
+  press(e.code, e);
+}, true);
+function press(code, e) { // one bound input went down: a key, or a side button of the mouse
+  const act = byCode[code]; if (!act) return;
   if (act === 'cam') { if (mode === 'play' || mode === 'countdown') { e.preventDefault(); keys.cam = true; } return; }
   if (act === 'retry') {
     if (e.repeat) return;
@@ -2045,8 +2066,19 @@ window.addEventListener('keydown', (e) => {
     case 'r': castR(); break;
     case 'blink': case 'cleanse': case 'inv': spell(act); break;
   }
-}, true);
+}
 window.addEventListener('keyup', (e) => { if (byCode[e.code] === 'cam') keys.cam = false; });
+// the side buttons of the mouse (back, forward and any beyond them) can be bound like keys. Left, right and middle stay as they are.
+const sideCode = (e) => e.button >= 3 ? 'Mouse' + e.button : null;
+const sideOurs = (code) => !!listening || !!byCode[code] || mode === 'play' || mode === 'countdown'; // only then is the browser kept from going back or forward
+window.addEventListener('mousedown', (e) => {
+  const code = sideCode(e); if (!code || !sideOurs(code)) return;
+  e.preventDefault();
+  if (listening) { e.stopPropagation(); captureKey(code); return; }
+  press(code, e);
+}, true);
+window.addEventListener('mouseup', (e) => { const code = sideCode(e); if (!code) return; if (sideOurs(code)) e.preventDefault(); if (byCode[code] === 'cam') keys.cam = false; }, true);
+window.addEventListener('auxclick', (e) => { const code = sideCode(e); if (code && sideOurs(code)) e.preventDefault(); }, true);
 window.addEventListener('blur', () => { mouse.down = false; keys.cam = false; pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); AU.hidden(document.hidden); });
 window.addEventListener('resize', resize);
