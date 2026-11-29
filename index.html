@@ -43,7 +43,11 @@ body{margin:0;background:var(--ink);color:var(--chart);font-family:var(--font-bo
 .lp{width:min(220px,40vw);height:5px;background:rgba(219,228,222,.18);border-radius:2px;overflow:hidden}
 .lp i{display:block;height:100%;background:var(--tier,var(--chart));transform-origin:left;transform:scaleX(0)}
 .hud-sub{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
-.hud-hint{justify-self:end;font-size:12px;color:var(--mute)}
+.hud-hint{justify-self:end;display:flex;flex-direction:column;align-items:flex-end;gap:7px;font-size:12px;color:var(--mute)}
+.hud-hint span{display:flex;align-items:center;gap:7px}
+.hud-hint kbd.cap{min-width:0;padding:1px 6px;font-size:11px;border-bottom-width:2px}
+.hud-hint .retry{font-size:16px;font-weight:700;color:var(--chart)} /* the retry key is the one to remember: a filled keycap, larger than the other two hints */
+.hud-hint .retry kbd.cap{min-width:34px;padding:3px 9px;font-family:var(--font-display);font-weight:400;font-size:17px;color:var(--ink);background:var(--self);border-color:var(--self);border-bottom-width:3px}
 .hud-bottom{display:flex;flex-direction:column;align-items:center;transform:scale(var(--hud-scale,1));transform-origin:bottom center}
 .bar{display:inline-flex;flex-direction:column;align-items:stretch;gap:7px;padding:8px 10px;background:rgba(12,18,22,.74);border:1px solid rgba(219,228,222,.22);border-radius:6px}
 .hp{position:relative;height:18px;border:1px solid rgba(219,228,222,.45);border-radius:2px;background:rgba(12,18,22,.6);overflow:hidden}
@@ -195,6 +199,9 @@ button{font:inherit;cursor:pointer;border-radius:4px}
 .btn.ghost:hover{border-color:var(--chart)}
 .btn.ghost.danger{border-color:var(--foe);color:var(--foe)}
 .btn:disabled{opacity:.35;cursor:default;filter:none}
+.btn kbd.cap{margin-right:10px;min-width:0;padding:1px 9px;font-family:var(--font-display);font-weight:400;font-size:.95em;background:var(--ink);color:var(--self);border-color:var(--ink)} /* the key that does the same as the button */
+.btn.ghost kbd.cap{background:var(--self);color:var(--ink);border-color:var(--self)}
+.btn.again{font-size:20px;padding:14px 30px}
 button:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
 
 /* result */
@@ -290,10 +297,11 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
           <svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
           <span class="tag c-self" data-a="r" data-at="33,64" data-to="39.2,57">自分</span>
           <span class="tag c-mark" data-at="73,30" data-to="67.6,33.5">敵<small>黄色い枠</small></span>
-          <span class="tag c-chart" data-at="61,13" data-to="54.2,9.6">ランクと残りの敵</span>
+          <span class="tag c-chart" data-at="60,16.5" data-to="54.2,9.8">ランクと残りの敵</span>
           <span class="tag c-self" data-a="r" data-at="26,81" data-to="30.4,87">スキル</span>
           <span class="tag c-chart" data-at="74,95.3" data-to="69.4,95.3">HPが0になると終了</span>
           <span class="tag c-chart" data-a="r" data-at="84,69" data-to="86.8,75.4">警告パネル</span>
+          <span class="tag c-self" data-a="r" data-at="88.2,5" data-to="90.6,5"><kbd class="cap" data-kn="retry"></kbd> ですぐやり直せる</span>
         </div>
       </div>
       <div class="slide">
@@ -478,7 +486,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
     <h2>一時停止</h2>
     <div class="row">
       <button class="btn" id="btn-resume" type="button">再開する</button>
-      <button class="btn ghost" id="btn-restart" type="button">最初から（<span data-kn="retry"></span>）</button>
+      <button class="btn ghost" id="btn-restart" type="button"><kbd class="cap" data-kn="retry"></kbd>最初から</button>
       <button class="btn ghost" id="btn-pause-settings" type="button">設定</button>
       <button class="btn ghost" id="btn-quit" type="button">メニューに戻る</button>
     </div>
@@ -503,7 +511,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
         </dl>
         <p class="advice" id="r-advice"></p>
         <div class="row">
-          <button class="btn" id="btn-again" type="button">もう一度（<span data-kn="retry"></span>）</button>
+          <button class="btn again" id="btn-again" type="button"><kbd class="cap" data-kn="retry"></kbd>もう一度</button>
           <a class="btn ghost" id="btn-x" href="https://x.com/intent/tweet" target="_blank" rel="noopener noreferrer">Xにポスト</a>
           <button class="btn ghost" id="btn-copy" type="button">結果をコピー</button>
           <button class="btn ghost" id="btn-records2" type="button">他プレイヤーと比較</button>
@@ -1957,7 +1965,10 @@ function applyBinds() {
     el.className = 'key ' + (a.cls || ''); kb.textContent = keyName(binds[a.id]); sp.textContent = a.short;
     if (SIGNAL[a.id]) { const sh = document.createElement('i'); sh.className = 'sh sh-' + SIGNAL[a.id].shape; kb.prepend(sh); el.style.setProperty('--sig', SIGNAL[a.id].color); } const cdn = document.createElement('em'); cdn.className = 'cdn'; el.append(kb, sp, cdn); box.appendChild(el); hud.keys[a.id] = el; hud.cdn[a.id] = cdn;
   }
-  $('h-hint').textContent = `${keyName(binds.cam)} で自機を中央に　${keyName(binds.retry)} でリトライ　Esc で一時停止`;
+  const hint = $('h-hint'); hint.textContent = ''; // top right of the game screen: the retry key first and largest, then the two lesser hints
+  for (const [key, text, cls] of [[keyName(binds.retry), 'リトライ', 'retry'], [keyName(binds.cam), '自機を中央に', ''], ['Esc', '一時停止', '']]) {
+    const sp = document.createElement('span'), kb = document.createElement('kbd'); kb.className = 'cap'; kb.textContent = key; sp.className = cls; sp.append(kb, text); hint.appendChild(sp);
+  }
   for (const el of document.querySelectorAll('[data-kn]')) el.textContent = keyName(binds[el.dataset.kn]);
   // settings list
   const dl = $('binds'); dl.textContent = '';
