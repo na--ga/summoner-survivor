@@ -73,7 +73,8 @@ body{margin:0;background:var(--ink);color:var(--chart);font-family:var(--font-bo
 #overlay{position:fixed;inset:0;display:flex;overflow-y:auto;padding:clamp(16px,4vw,56px);background:radial-gradient(ellipse at center,rgba(12,18,22,.95) 0%,rgba(12,18,22,.88) 34%,rgba(12,18,22,.4) 100%);-webkit-user-select:none;user-select:none}
 #overlay.solid{background:rgba(12,18,22,.93)}
 #overlay.locked #result{pointer-events:none}
-#overlay.locked #result .btn{opacity:.45}
+#overlay.locked #result .btn:not(.again){opacity:.45}
+#overlay.locked #btn-again{pointer-events:auto} /* retry can be pressed the moment the result appears */
 .panel{margin:auto;width:100%;max-width:560px;display:flex;flex-direction:column;gap:18px} /* every screen is centred, across and down */
 .panel.wide{max-width:860px}
 /* the short screens (menu, pause, head of the result) centre their contents too; the long ones (how to play, settings, records) are a centred column of left-aligned text */
@@ -376,7 +377,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
           <svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
           <span class="tag c-mark" data-at="20,36" data-to="18,7.4">当て続けると倍率アップ<small>最大 ×3.0　攻撃を受けると ×1.0</small></span>
           <span class="tag c-mark" data-at="76,31" data-to="68.6,22.5">昇格で +500</span>
-          <span class="tag c-chart" data-a="r" data-at="27,82" data-to="30.3,94.6">敵を倒すとHPが少し回復</span>
+          <span class="tag c-chart" data-a="r" data-at="27,82" data-to="30.3,94.6">HPは回復しない</span>
         </div>
       </div>
       <div class="deck-nav">
@@ -682,7 +683,7 @@ function setOpt(next) {
   if (!opt.target && !opt.bolts && !opt.rings && !opt.panel) opt.bolts = true; // something has to happen
   store.set('opt', opt); loadBest(); applyBinds(); renderOpts(); renderLadder();
 }
-let shareText = '', resultAt = 0;
+let shareText = '';
 let g = null, count = 0, countStep = 0.7;
 const mouse = { x: 0, y: 0, sx: 0, sy: 0, inside: true, down: false, btn: 2, onFoe: false }; // x, y: arena; sx, sy: screen
 const newMap = () => ({ n: new Array(16).fill(0), bad: new Array(16).fill(0) });
@@ -843,10 +844,9 @@ function hitFoe(f, dmg, base, light) { // light = a basic attack: small damage, 
   else { addScore(base, f.x, f.y - f.r * 1.8); g.combo++; g.maxCombo = Math.max(g.maxCombo, g.combo); }
   if (f.hp <= 0.001) {
     f.dead = true; g.st.kills++; addScore(300, f.x, f.y - f.r * 3.2, COL.mark, '撃破'); juice('kill', f.x, f.y);
-    g.p.hp = Math.min(100, g.p.hp + 8);
     g.fx.push({ kind: 'burst', x: f.x, y: f.y, t: 0, max: 0.4, color: COL.mark, r: 70 * S });
     if (g.endless) { // endless: the same wave again, no promotion
-      if (!g.foes.some(q => !q.dead)) { g.waveN++; g.waveT = 0.9; g.score += 300; g.p.hp = Math.min(100, g.p.hp + 20); g.banner = 1.3; g.bannerText = `ウェーブ ${g.waveN}`; juice('promote', g.p.x, g.p.y, { color: g.d.color }); }
+      if (!g.foes.some(q => !q.dead)) { g.waveN++; g.waveT = 0.9; g.score += 300; g.banner = 1.3; g.bannerText = `ウェーブ ${g.waveN}`; juice('promote', g.p.x, g.p.y, { color: g.d.color }); }
     }
     else if (g.tier < TOP) { if (!g.foes.some(q => !q.dead)) { promote(); g.waveT = 0.9; } } // all down: next rank, then a bigger wave
     else g.respawn.push({ t: 1.6, type: WAVES[TOP][Math.floor(Math.random() * WAVES[TOP].length)] }); // at the top the fight never thins out
@@ -941,7 +941,7 @@ function spawnRing() {
 /* ---------- update ---------- */
 function promote() {
   g.tier++; g.tierT = 0; g.d = TIERS[g.tier]; g.banner = 1.6; g.bannerText = `${g.d.name}に昇格 +500`;
-  g.score += 500; g.p.hp = Math.min(100, g.p.hp + 20); juice('promote', g.p.x, g.p.y, { color: g.d.color });
+  g.score += 500; juice('promote', g.p.x, g.p.y, { color: g.d.color });
   g.fx.push({ kind: 'burst', x: g.p.x, y: g.p.y, t: 0, max: 0.6, color: g.d.color, r: 170 * S });
 }
 function update(dt) {
@@ -1387,7 +1387,7 @@ function openHowto() {
 
 let lastMap = null;
 function end() {
-  if (g.over) return; g.over = true; mode = 'result'; mouse.down = false; ungrab(); resultAt = performance.now(); juice('over', g.p.x, g.p.y);
+  if (g.over) return; g.over = true; mode = 'result'; mouse.down = false; ungrab(); juice('over', g.p.x, g.p.y);
   const isBest = g.score > best.score;
   best = { score: Math.max(best.score, g.score), tier: Math.max(best.tier, g.tier) }; store.set(bestKey(), best);
   const all = store.get('map', null), cum = (all && all.n && all.n.length === 16) ? all : newMap();
@@ -2014,7 +2014,7 @@ window.addEventListener('keydown', (e) => {
   if (act === 'retry') {
     if (e.repeat) return;
     const onControl = !!(e.target && e.target.closest && e.target.closest('button,a,input'));
-    if (mode === 'play' || mode === 'countdown' || (mode === 'pause' && !onControl && panels.settings.hidden) || (mode === 'result' && !onControl && performance.now() - resultAt > 400)) { e.preventDefault(); retry(); }
+    if (mode === 'play' || mode === 'countdown' || (mode === 'pause' && !onControl && panels.settings.hidden) || (mode === 'result' && !onControl)) { e.preventDefault(); retry(); }
     return;
   }
   if (mode !== 'play') { if (mode === 'countdown') e.preventDefault(); return; }
