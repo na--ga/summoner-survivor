@@ -25,8 +25,10 @@
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--ink);color:var(--chart);font-family:var(--font-body);font-size:16px;line-height:1.7;overflow:hidden;-webkit-user-select:none;user-select:none}
-#arena{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair;outline:none}
-#pcur{position:fixed;left:0;top:0;width:26px;height:26px;z-index:40;pointer-events:none;will-change:transform;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+#arena{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+#pcur{position:fixed;left:0;top:0;width:30px;height:30px;z-index:60;pointer-events:none;will-change:transform;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))} /* the game's own cursor: it follows the mouse on every screen, and its size is a setting */
+.owncursor,.owncursor *{cursor:none !important} /* set once the mouse has moved, so the system cursor is only hidden when ours is there to replace it */
+.owncursor input[type=text]{cursor:text !important}
 #pcur[hidden]{display:none}
 #glow{position:fixed;inset:0;width:100%;height:100%;display:block}
 [hidden]{display:none !important}
@@ -259,7 +261,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
   </div>
 </div>
 
-<svg id="pcur" hidden viewBox="0 0 26 26" aria-hidden="true"><path d="M2 2 L2 20.5 L7.2 15.8 L10.8 23.6 L14 22.1 L10.4 14.5 L17.4 14.5 Z" fill="#dbe4de" stroke="#0c1216" stroke-width="1.6" stroke-linejoin="round"/></svg>
+<svg id="pcur" hidden viewBox="0 0 32 32" aria-hidden="true"><path d="M3 3 28 13.5 17.5 17.5 13.5 28Z" fill="#eef3ee"/><path d="M3 3 17.5 17.5 13.5 28Z" fill="#6fd6c9"/><path d="M3 3 17.5 17.5" fill="none" stroke="#0c1216" stroke-width="1.1" stroke-linecap="round"/><path d="M3 3 28 13.5 17.5 17.5 13.5 28Z" fill="none" stroke="#0c1216" stroke-width="2.2" stroke-linejoin="round"/></svg>
 <div id="overlay">
   <!-- start -->
   <section class="panel" id="menu">
@@ -399,6 +401,7 @@ a.btn:focus-visible{outline:2px solid var(--chart);outline-offset:3px}
     <div class="vols">
       <label for="ui-hud">スキル表示欄</label><input type="range" id="ui-hud" min="60" max="200" step="5"><output id="ui-hud-out" for="ui-hud">100</output>
       <label for="ui-panel">警告パネル</label><input type="range" id="ui-panel" min="60" max="200" step="5"><output id="ui-panel-out" for="ui-panel">100</output>
+      <label for="ui-cursor">カーソル</label><input type="range" id="ui-cursor" min="50" max="300" step="10"><output id="ui-cursor-out" for="ui-cursor">100</output>
     </div>
     <div class="sec" id="sec-elements">
     <h3>遊ぶ要素</h3>
@@ -619,7 +622,7 @@ let W = 0, H = 0, DPR = 1, S = 1;   // W, H: the visible screen
 let AW = 0, AH = 0;                  // the arena is larger than the screen
 const view = { x: 0, y: 0 };         // camera: top-left corner of the screen, in arena coordinates
 const keys = { cam: false };
-const ui = { hud: store.get('ui.hud', 100), panel: store.get('ui.panel', 100), lock: store.get('ui.lock', false) === true, grab: store.get('ui.grab', true) !== false }; // the mouse is kept inside the game unless the player switched that off
+const ui = { hud: store.get('ui.hud', 100), panel: store.get('ui.panel', 100), cursor: clamp(+store.get('ui.cursor', 100) || 100, 50, 300), lock: store.get('ui.lock', false) === true, grab: store.get('ui.grab', true) !== false }; // the mouse is kept inside the game unless the player switched that off
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = Math.max(320, window.innerWidth); H = Math.max(320, window.innerHeight);
@@ -802,7 +805,10 @@ function spell(id) { // teleport / cleanse / invulnerability. Each is also the a
   g.cd[id] = DCD;
   g.fx.push({ kind: 'burst', x: p.x, y: p.y, t: 0, max: 0.3, color: COL.chart, r: 50 * S });
   if (id === 'inv') { p.inv = INV_SEC; juice('inv', p.x, p.y); }
-  else if (id === 'cleanse') { p.root = 0; p.pull = null; p.hold = false; juice('cleanse', p.x, p.y); }
+  else if (id === 'cleanse') { // ends everything that holds you: a root, the drag of a hook and the stun after it, and the panel's hold
+    const freed = p.root > 0 || !!p.pull; p.root = 0; p.pull = null; p.hold = false; juice('cleanse', p.x, p.y);
+    if (freed && !called) floatText(p.x, p.y - 40 * S, '解除', SIGNAL.cleanse.color);
+  }
   else {
     let dx = mouse.x - p.x, dy = mouse.y - p.y; const dist = Math.hypot(dx, dy), max = BLINK * S, pad = 26 * S, x0 = p.x, y0 = p.y;
     if (dist > max) { dx *= max / dist; dy *= max / dist; }
@@ -1963,9 +1969,11 @@ function grab() { // browsers only allow this from a click or a key press; a ref
   try { const pr = cv.requestPointerLock(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
 }
 function ungrab() { if (grabbed()) { try { document.exitPointerLock(); } catch (e) {} } }
-function placeCur() { pcur.style.transform = `translate3d(${(mouse.sx - 2).toFixed(1)}px,${(mouse.sy - 2).toFixed(1)}px,0)`; }
+const CUR_PX = 30; // size of the cursor at 100%
+function placeCur() { const o = CUR_PX * ui.cursor / 100 * 3 / 32; pcur.style.transform = `translate3d(${(mouse.sx - o).toFixed(1)}px,${(mouse.sy - o).toFixed(1)}px,0)`; } // the tip of the drawing sits at 3,3 of 32
+function applyCursor() { pcur.style.width = pcur.style.height = (CUR_PX * ui.cursor / 100) + 'px'; placeCur(); }
 document.addEventListener('pointerlockchange', () => {
-  const on = grabbed(); pcur.toggleAttribute('hidden', !on); // an svg element has no .hidden property
+  const on = grabbed(); pcur.toggleAttribute('hidden', !on); // an svg element has no .hidden property. When the capture ends the cursor stays hidden until the mouse moves and says where it really is
   if (on) {
     if (mode !== 'play' && mode !== 'countdown') { ungrab(); return; } // granted too late, the game is no longer running
     grabOk = true; mouse.inside = true; mouse.sx = clamp(mouse.sx, 0, W - 1); mouse.sy = clamp(mouse.sy, 0, H - 1); placeCur();
@@ -1976,8 +1984,10 @@ window.addEventListener('mousemove', (e) => {
   if (grabbed()) { mouse.sx = clamp(mouse.sx + (e.movementX || 0), 0, W - 1); mouse.sy = clamp(mouse.sy + (e.movementY || 0), 0, H - 1); placeCur(); }
   else { mouse.sx = e.clientX; mouse.sy = e.clientY; }
   mouse.inside = true; mouse.x = mouse.sx + view.x; mouse.y = mouse.sy + view.y;
+  document.documentElement.classList.add('owncursor'); // from the first movement on, the game draws the cursor itself
+  pcur.toggleAttribute('hidden', !grabbed() && !!(e.target && e.target.closest && e.target.closest('input[type=text]'))); placeCur(); // a text field keeps the usual text cursor
 });
-document.addEventListener('mouseleave', () => { mouse.inside = false; });
+document.addEventListener('mouseleave', () => { mouse.inside = false; if (!grabbed()) pcur.setAttribute('hidden', ''); });
 cv.addEventListener('mousedown', (e) => {
   if (!grabbed()) { mouse.sx = e.clientX; mouse.sy = e.clientY; grab(); } // while captured the event position is frozen, the in-game cursor is the truth
   mouse.x = mouse.sx + view.x; mouse.y = mouse.sy + view.y;
@@ -2128,6 +2138,9 @@ function grabNote() { // say so when the browser or the page that embeds the gam
   el.textContent = msg; el.hidden = !msg; $('grab-on').disabled = !canGrab;
 }
 applyUi();
+{ const el = $('ui-cursor'), out = $('ui-cursor-out'); el.value = ui.cursor; out.textContent = ui.cursor + '%'; // size of the cursor
+  el.addEventListener('input', () => { ui.cursor = +el.value; store.set('ui.cursor', ui.cursor); out.textContent = el.value + '%'; applyCursor(); }); }
+applyCursor();
 // records and comparison
 $('btn-records').addEventListener('click', () => openRecords('menu'));
 $('btn-records2').addEventListener('click', () => openRecords('result'));
