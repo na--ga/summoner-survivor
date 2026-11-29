@@ -596,7 +596,8 @@ const ACTIONS = [
   { id: 'blink', code: 'KeyD', name: '瞬間移動', short: '瞬間移動', desc: 'カーソルの位置へ一瞬で移る', cls: 'dodge sep' },
   { id: 'cleanse', code: 'KeyF', name: 'クレンズ', short: 'クレンズ', desc: '動けなくなる効果をすべて解除する', cls: 'dodge' },
   { id: 'inv', code: 'Digit1', name: '無敵', short: '無敵', desc: '1秒のあいだ攻撃を受けない', cls: 'dodge' },
-  { id: 'amove', code: 'ShiftLeft', name: '攻撃しながら移動（同時押し）', desc: 'このキーを押しながら右クリックすると\n左クリックと同じく攻撃しながら移動する', hud: false },
+  { id: 'amove', code: /Firefox\//.test(navigator.userAgent) ? 'KeyA' : 'ShiftLeft', name: '攻撃しながら移動（同時押し）', // Firefox always opens its own menu on Shift + right click, so there the usual key is A
+    desc: 'このキーを押しながら右クリックすると\n左クリックと同じく攻撃しながら移動する\nFirefoxでは Shift＋右クリックでブラウザのメニューが出るため\nShift 以外のキーにしてください', hud: false },
   { id: 'cam', code: 'Space', name: 'カメラを自機に合わせる', desc: '押すと自機が画面の中心になる\n押している間は中心のまま追い続ける', hud: false },
   { id: 'retry', code: 'KeyG', name: 'リトライ', desc: 'いつでもすぐに最初からやり直す', hud: false },
 ];
