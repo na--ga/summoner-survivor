@@ -466,9 +466,11 @@ const TIERS = [['ブロンズ', '#c8875a'], ['シルバー', '#b9c4cc'], ['ゴ�
   return { name, color, hp: 10 + i * 4, gap: lerp(2.0, 0.7, k) * (1 - 0.2 * x), bolt: lerp(460, 860, k) * (1 + 0.12 * x), wind: lerp(0.9, 0.45, k) * (1 - 0.14 * x), path: i < 2,
     ring: lerp(1.25, 0.8, k) * (1 - 0.11 * x), tg: lerp(0.8, 1.2, k) * (1 + 0.08 * x), dbl: lerp(0, 0.3, k) + 0.09 * x,
     warnWin: lerp(3.0, 1.7, k) * (1 - 0.17 * x),
-    cast: 1 - 0.1 * x, foeHp: 0.25 * x, dmg: 1 + 0.22 * x }; // emerald and up only: quicker enemy casts, tougher enemies, harder hits
+    cast: 1 - 0.1 * x, foeHp: 0.25 * x, dmg: 1 + 0.22 * x, // emerald and up only: quicker enemy casts, tougher enemies, harder hits
+    climb: i >= 3 ? 1.2 : 1 }; // from platinum up, reaching the next rank takes 1.2 times as long: enemies have 1.2x the health, or 1.2x the time to survive when there are none
 });
 const TOP = TIERS.length - 1;
+const tierSec = () => TIER_SEC * g.d.climb; // seconds to survive for the next rank when the target is switched off
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const SECTORS = ['右', '右下', '下', '左下', '左', '左上', '上', '右上'];
 
@@ -694,7 +696,7 @@ const FOES = {
 const WAVES = [['archer'], ['archer', 'bruiser'], ['bruiser', 'binder'], ['archer', 'bruiser', 'binder'], ['bruiser', 'binder', 'hooker'],
   ['archer', 'bruiser', 'hooker', 'gunner'], ['archer', 'binder', 'hooker', 'gunner'], ['archer', 'bruiser', 'binder', 'hooker', 'gunner'], ['archer', 'bruiser', 'binder', 'hooker', 'gunner']];
 function spawnFoe(type) {
-  const T = FOES[type], p = g.p, hp = Math.round(T.hp * (1 + g.tier * 0.12 + g.d.foeHp)), mx = 70 * S, my = 80 * S; let x = AW / 2, y = AH / 2;
+  const T = FOES[type], p = g.p, hp = Math.round(T.hp * (1 + g.tier * 0.12 + g.d.foeHp) * g.d.climb), mx = 70 * S, my = 80 * S; let x = AW / 2, y = AH / 2;
   for (let i = 0; i < 40; i++) { x = rand(mx, AW - mx); y = rand(my, AH - my); const dd = Math.hypot(x - p.x, y - p.y); if (dd > 260 * S && dd < 620 * S) break; } // near enough to be part of the fight
   g.foes.push({ type, T, x, y, r: T.r * S, hp, max: hp, flash: 0, born: 0.4, state: 'move', ct: 0, wind: 1, cd: rand(1.2, 2.6), aim: 0, locked: false,
     ang: Math.atan2(y - p.y, x - p.x), av: (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 1.1), turn: rand(0.7, 1.8), still: 0, roam: null });
@@ -811,7 +813,7 @@ function promote() {
 function update(dt) {
   g.t += dt; g.tierT += dt;
   if (!opt.target) { g.acc += dt * 20 * (g.tier + 1); const pts = Math.floor(g.acc); g.score += pts; g.acc -= pts; } // without a target, surviving is what scores
-  if (!g.endless && !opt.target && g.tier < TOP && g.tierT >= TIER_SEC) promote();
+  if (!g.endless && !opt.target && g.tier < TOP && g.tierT >= tierSec()) promote();
   const d = g.d, p = g.p;
   for (const k in g.cd) g.cd[k] = Math.max(0, g.cd[k] - dt);
 
@@ -1175,9 +1177,9 @@ function syncHud() {
   setText(hud.score, fmt(g.score)); setText(hud.mult, '×' + mult().toFixed(1)); 
   if (hud.tier !== g.tier) { hud.tier = g.tier; $('hud').style.setProperty('--tier', g.d.color); setText(hud.rank, g.d.name); }
   const left = g.foes.reduce((n, f) => n + (f.dead ? 0 : 1), 0), rem = g.foes.reduce((n, f) => n + (f.dead ? 0 : Math.max(0, f.hp)), 0);
-  const wave = g.waveT > 0 ? 0 : clamp(1 - rem / g.waveMax, 0, 1), prog = g.endless ? (opt.target ? wave : 1) : g.tier >= TOP ? 1 : opt.target ? wave : g.tierT / TIER_SEC;
+  const wave = g.waveT > 0 ? 0 : clamp(1 - rem / g.waveMax, 0, 1), prog = g.endless ? (opt.target ? wave : 1) : g.tier >= TOP ? 1 : opt.target ? wave : g.tierT / tierSec();
   hud.lp.style.transform = `scaleX(${prog.toFixed(3)})`;
-  setText(hud.sub, g.endless ? (opt.target ? `エンドレス　ウェーブ ${g.waveN}　敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体` : `エンドレス　生存 ${clock(g.t)}`) : g.tier >= TOP ? `生存 ${clock(g.t)}` : opt.target ? `昇格まで 敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体` : `昇格まで ${Math.max(1, Math.ceil(TIER_SEC - g.tierT))}秒`);
+  setText(hud.sub, g.endless ? (opt.target ? `エンドレス　ウェーブ ${g.waveN}　敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体` : `エンドレス　生存 ${clock(g.t)}`) : g.tier >= TOP ? `生存 ${clock(g.t)}` : opt.target ? `昇格まで 敵 ${g.waveT > 0 ? WAVES[g.tier].length : left}体` : `昇格まで ${Math.max(1, Math.ceil(tierSec() - g.tierT))}秒`);
   hud.hp.style.transform = `scaleX(${(g.p.hp / 100).toFixed(3)})`; setText(hud.hpn, `${Math.ceil(g.p.hp)} / 100`);
   for (const id in hud.keys) { // dimming wipe plus the seconds left, as on a MOBA skill bar
     const v = g.cd[id]; hud.keys[id].style.setProperty('--cd', (v / CDMAX[id]).toFixed(3));
@@ -1227,7 +1229,7 @@ function end() {
 
   const st = g.st, pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
   const rk = $('r-rank'); rk.textContent = g.d.name; rk.style.color = g.d.color;
-  $('r-reason').textContent = g.endless ? (opt.target ? `ウェーブ${g.waveN}の途中で倒されました。` : `${clock(g.t)}生き残りました。`) : g.tier >= TOP ? `チャレンジャーで${Math.floor(g.tierT)}秒生き残りました。` : opt.target ? `${TIERS[g.tier + 1].name}への昇格まで敵はあと${g.waveT > 0 ? WAVES[g.tier].length : g.foes.filter(f => !f.dead).length}体でした。` : `${TIERS[g.tier + 1].name}への昇格まであと${Math.max(1, Math.ceil(TIER_SEC - g.tierT))}秒でした。`;
+  $('r-reason').textContent = g.endless ? (opt.target ? `ウェーブ${g.waveN}の途中で倒されました。` : `${clock(g.t)}生き残りました。`) : g.tier >= TOP ? `チャレンジャーで${Math.floor(g.tierT)}秒生き残りました。` : opt.target ? `${TIERS[g.tier + 1].name}への昇格まで敵はあと${g.waveT > 0 ? WAVES[g.tier].length : g.foes.filter(f => !f.dead).length}体でした。` : `${TIERS[g.tier + 1].name}への昇格まであと${Math.max(1, Math.ceil(tierSec() - g.tierT))}秒でした。`;
   $('r-time').textContent = clock(g.t);
   $('r-score').textContent = fmt(g.score);
   $('r-best').textContent = isBest && g.score > 0 ? '自己ベスト更新' : `自己ベスト ${fmt(best.score)}`;
