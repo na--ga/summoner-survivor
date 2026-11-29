@@ -2073,7 +2073,8 @@ function applyBinds() {
   };
   bind('移動と通常攻撃', '変更できません', '右クリック', null);
   bind('攻撃しながら移動', '変更できません', '左クリック', null);
-  for (const a of ACTIONS) bind(a.name, a.desc, keyName(binds[a.id]), a.id);
+  const am = ACTIONS.find(a => a.id === 'amove'); bind(am.name, am.desc, keyName(binds.amove), 'amove'); // the other way to attack-move sits right under the left click
+  for (const a of ACTIONS) if (a !== am) bind(a.name, a.desc, keyName(binds[a.id]), a.id);
   bind('一時停止', '変更できません', 'Esc', null);
 }
 function captureKey(code) {
